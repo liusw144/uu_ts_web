@@ -1,0 +1,62 @@
+# Dependencies and package-manager caches
+node_modules/
+.npm/
+.pnpm-store/
+
+# Build output and TypeScript incremental state
+/dist/
+/build/
+/lib/
+*.tsbuildinfo
+
+# Local environment and credentials (keep sanitized examples)
+.env
+.env.*
+!.env.example
+!.env.*.example
+.npmrc.local
+*.key
+*.pem
+*.p12
+*.pfx
+*.keystore
+*.jks
+
+# Logs and Node.js diagnostic output
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+*.cpuprofile
+*.heapprofile
+*.heapsnapshot
+
+# Test coverage and tool caches
+coverage/
+.nyc_output/
+.cache/
+.eslintcache
+.prettiercache
+.stylelintcache
+
+# Local databases and backups (SQL migrations remain tracked)
+*.sqlite
+*.sqlite3
+*.db
+/backups/
+
+# IDE settings and local assistant history
+.idea/
+.vscode/
+.workbuddy/
+
+# Operating-system files and editor temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+*~
