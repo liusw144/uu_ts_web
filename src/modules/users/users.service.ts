@@ -1,8 +1,8 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectPinoLogger, PinoLogger } from 'nestjs-pino';
-import { In, Repository } from 'typeorm';
-import { PaginatedData, PaginationDto } from '../common/dto/pagination.dto.js';
+import { FindOptionsWhere, In, Not, Repository } from 'typeorm';
+import { PaginatedData, PaginationDto } from '../../common/dto/pagination.dto.js';
 import { BatchAdjustAgeDto } from './dto/batch-adjust-age.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -74,6 +74,28 @@ export class UsersService {
   /** 更新用户 */
   async update(id: number, updateUserDto: UpdateUserDto): Promise<User> {
     const user = await this.findOne(id);
+
+    // 唯一性预检查：只比较其他用户，避免与自己冲突；用户名和邮箱分别检查
+    const conflictWhere: FindOptionsWhere<User>[] = [];
+    if (updateUserDto.username !== undefined) {
+      conflictWhere.push({ username: updateUserDto.username, id: Not(id) });
+    }
+    if (updateUserDto.email !== undefined) {
+      conflictWhere.push({ email: updateUserDto.email, id: Not(id) });
+    }
+    if (conflictWhere.length > 0) {
+      const conflict = await this.usersRepository.findOne({
+        where: conflictWhere,
+      });
+      if (conflict) {
+        this.logger.warn(
+          { userId: id, username: updateUserDto.username, email: updateUserDto.email },
+          '更新用户失败：用户名或邮箱已存在',
+        );
+        throw new ConflictException('用户名或邮箱已存在');
+      }
+    }
+
     this.usersRepository.merge(user, updateUserDto);
     const saved = await this.usersRepository.save(user);
     this.logger.info({ userId: saved.id, changedFields: Object.keys(updateUserDto) }, '更新用户成功');
@@ -93,7 +115,7 @@ export class UsersService {
    *
    * 与简单的 save() 不同，这里用 QueryBuilder 直接生成一条带 WHERE 的 UPDATE：
    *   UPDATE users SET age = age + ?, updatedAt = NOW()
-   *   WHERE id IN (?, ?, ...) AND age < ?
+   *   WHERE id IN (?, ?, ...) AND age < ? AND age + ? >= 0
    *
    * 关键点：
    *   1. set() 里用 SQL 表达式 `age + :delta` 做自增，而不是先查出来再逐个 save（避免竞态）；
@@ -116,6 +138,7 @@ export class UsersService {
         })
         .whereInIds(ids)
         .andWhere('age < :maxAge') // 只更新年龄小于阈值的用户
+        .andWhere('age + :delta >= 0') // 下限保护：调整后年龄不能为负
         .setParameters({ delta, maxAge })
         .execute();
 
@@ -132,7 +155,7 @@ export class UsersService {
 
       return {
         message: '批量调整完成',
-        // affected 是真正被 UPDATE 影响的行数（不满足 age < maxAge 的不会被更新）
+        // affected 是真正被 UPDATE 影响的行数（不满足 age < maxAge 或 age + delta >= 0 的不会被更新）
         affected: result.affected ?? 0,
         requestedIds: ids,
         users: updated,
@@ -143,7 +166,8 @@ export class UsersService {
   /**
    * 复杂更新（原生 SQL 版本）：与上一个是等价写法，便于对比学习
    *
-   * 直接写 SQL 字符串，用 ? 占位符传参（mysql2 会自动转义），同样只更新满足条件的记录。
+   * 直接写 SQL 字符串，用 ? 占位符传参（mysql2 会自动转义），同样只更新满足条件的记录，
+   * 并在事务内执行与重新查询；不向调用方回显 SQL 语句与参数，避免泄露实现细节。
    * 生产环境优先推荐上面的 QueryBuilder：类型安全、字段名重构时不易写错。
    */
   async batchAdjustAgeRaw(dto: BatchAdjustAgeDto) {
@@ -153,28 +177,29 @@ export class UsersService {
     const placeholders = ids.map(() => '?').join(', ');
     const sql =
       `UPDATE users SET age = age + ?, updatedAt = NOW() ` +
-      `WHERE id IN (${placeholders}) AND age < ?`;
-    const params = [delta, ...ids, maxAge];
+      `WHERE id IN (${placeholders}) AND age < ? AND age + ? >= 0`;
+    const params = [delta, ...ids, maxAge, delta];
 
-    // query() 直接执行原生 SQL，返回驱动层结果（含 affectedRows 等）
-    const rawResult = await this.usersRepository.query(sql, params);
-    const updated = await this.usersRepository.find({
-      where: { id: In(ids) },
-      order: { id: 'ASC' },
+    return this.usersRepository.manager.transaction(async (manager) => {
+      // query() 直接执行原生 SQL，返回驱动层结果（含 affectedRows 等）
+      const rawResult = await manager.query(sql, params);
+      // 事务内重新查询更新后的结果，方便调用方核对
+      const updated = await manager.getRepository(User).find({
+        where: { id: In(ids) },
+        order: { id: 'ASC' },
+      });
+
+      this.logger.info(
+        { affectedRows: rawResult?.affectedRows ?? 0, changedRows: rawResult?.changedRows ?? 0 },
+        '原生 SQL 批量调整年龄完成',
+      );
+
+      return {
+        message: '原生 SQL 批量调整完成',
+        affectedRows: rawResult?.affectedRows ?? 0,
+        changedRows: rawResult?.changedRows ?? 0,
+        users: updated,
+      };
     });
-
-    this.logger.info(
-      { affectedRows: rawResult?.affectedRows ?? 0, changedRows: rawResult?.changedRows ?? 0 },
-      '原生 SQL 批量调整年龄完成',
-    );
-
-    return {
-      message: '原生 SQL 批量调整完成',
-      sql,
-      params,
-      affectedRows: rawResult?.affectedRows ?? 0,
-      changedRows: rawResult?.changedRows ?? 0,
-      users: updated,
-    };
   }
 }

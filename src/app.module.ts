@@ -5,7 +5,9 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { LoggerModule } from 'nestjs-pino';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
-import { UsersModule } from './users/users.module.js';
+import { createDatabaseOptions } from './config/database.config.js';
+import { HealthModule } from './health/health.module.js';
+import { UsersModule } from './modules/users/users.module.js';
 
 @Module({
   imports: [
@@ -59,19 +61,11 @@ import { UsersModule } from './users/users.module.js';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (configService: ConfigService) => ({
-        type: 'mysql',
-        host: configService.get<string>('DB_HOST', '127.0.0.1'),
-        port: configService.get<number>('DB_PORT', 3306),
-        username: configService.get<string>('DB_USER', 'root'),
-        password: configService.get<string>('DB_PASSWORD', 'root'),
-        database: configService.get<string>('DB_NAME', 'nestjs_crud'),
-        autoLoadEntities: true,
-        synchronize: configService.get<string>('DB_SYNCHRONIZE', 'true') === 'true',
-        timezone: '+08:00',
-      }),
+      // ConfigModule 已把 .env 写入 process.env，这里复用公共数据库配置并开启实体自动加载
+      useFactory: () => ({ ...createDatabaseOptions(), autoLoadEntities: true }),
     }),
     UsersModule,
+    HealthModule,
   ],
   providers: [
     // 全局异常过滤器走 DI，才能注入 PinoLogger

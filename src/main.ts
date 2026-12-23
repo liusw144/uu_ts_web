@@ -1,8 +1,7 @@
-import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
-import { ResponseInterceptor } from './common/interceptors/response.interceptor.js';
+import { configureApp } from './app.setup.js';
 
 async function bootstrap() {
   // bufferLogs: 缓冲启动期日志，等 pino 接管后再统一输出，避免丢失框架启动日志
@@ -10,18 +9,8 @@ async function bootstrap() {
   // 官方推荐：用 nestjs-pino 导出的 Logger（非 request-scoped）全局替换内置 Logger
   app.useLogger(app.get(Logger));
 
-  // 全局参数校验：自动校验 DTO、过滤多余字段、转换类型
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      forbidNonWhitelisted: true,
-      transform: true,
-      transformOptions: { enableImplicitConversion: true },
-    }),
-  );
-
-  // 成功响应由拦截器统一包装；异常过滤器通过 APP_FILTER 在 AppModule 中注册（需 DI）
-  app.useGlobalInterceptors(new ResponseInterceptor());
+  // 中间件、全局校验管道与响应拦截器
+  configureApp(app);
 
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
