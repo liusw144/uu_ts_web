@@ -11,7 +11,7 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { PaginationDto } from '../common/dto/pagination.dto.js';
+import { PaginationDto } from '../../common/dto/pagination.dto.js';
 import { BatchAdjustAgeDto } from './dto/batch-adjust-age.dto.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';

@@ -26,7 +26,8 @@ npm install --legacy-peer-deps
 npm run start:dev
 npm run build && npm run start:prod
 
-# 测试
+# 测试（单元测试不依赖数据库；e2e 需要本地 MySQL）
+npm run test
 npm run test:e2e
 ```
 
@@ -183,24 +184,59 @@ PowerShell 用户也可以用：
 - `UsersService.batchAdjustAge`：QueryBuilder + 事务，参数绑定防注入（**推荐**）。
 - `UsersService.batchAdjustAgeRaw`：原生 SQL + `?` 占位符，便于对比学习。
 
+## 健康检查、安全头与压缩
+
+- `GET /health`：使用 `@nestjs/terminus` 探测 MySQL 连接，正常返回 HTTP 200（`data.status=ok`），数据库不可用返回 503。
+- `main.ts` 已启用 `helmet()` 安全响应头与 `compression()` gzip 压缩。
+
+## 数据库迁移
+
+开发环境默认 `DB_SYNCHRONIZE=true` 自动同步表结构；生产环境请设为 `false` 并使用 migration（`src/database/data-source.ts` 供 TypeORM CLI 使用）：
+
+```powershell
+npm run migration:show
+npm run migration:generate -- src/database/migrations/InitSchema
+npm run migration:run
+npm run migration:revert
+```
+
 ## 目录结构
 
 ```
 src/
-├── main.ts                             # 入口：全局管道 + 拦截器 + pino Logger
-├── app.module.ts                       # 根模块：Config + TypeORM + LoggerModule + Users
+├── main.ts                             # 入口：pino Logger + configureApp + 监听端口
+├── app.setup.ts                        # 应用装配：helmet + compression + ValidationPipe + ResponseInterceptor
+├── app.module.ts                       # 根模块：Config + TypeORM + LoggerModule + Users + Health + APP_FILTER
 ├── common/                             # 公共基础设施
+│   ├── AGENTS.md                       # 公共目录开发约定
 │   ├── result.ts                       # Result 结构 + ResultHelper
 │   ├── dto/pagination.dto.ts           # 分页参数与分页数据结构
 │   ├── interceptors/response.interceptor.ts  # 成功响应统一包装
 │   └── filters/all-exceptions.filter.ts      # 异常统一包装 + 错误日志
-└── users/
-    ├── users.module.ts
-    ├── users.controller.ts             # 路由 + HTTP 状态码
-    ├── users.service.ts                # 业务逻辑（含分页、事务、结构化日志）
-    ├── dto/
-    │   ├── create-user.dto.ts
-    │   ├── update-user.dto.ts
-    │   └── batch-adjust-age.dto.ts
-    └── entities/user.entity.ts
+├── modules/
+│   └── users/                          # 用户业务模块
+│       ├── AGENTS.md                   # 模块开发约定
+│       ├── users.module.ts
+│       ├── users.controller.ts         # 路由 + HTTP 状态码
+│       ├── users.service.ts            # 业务逻辑（含分页、事务、结构化日志）
+│       ├── dto/
+│       │   ├── create-user.dto.ts
+│       │   ├── update-user.dto.ts
+│       │   └── batch-adjust-age.dto.ts
+│       └── entities/user.entity.ts
+├── config/
+│   └── database.config.ts              # TypeORM 连接配置（应用与 CLI 共用）
+├── database/
+│   ├── data-source.ts                  # TypeORM CLI 专用 DataSource
+│   └── migrations/                     # 迁移文件（含初始迁移 InitSchema）
+└── health/                             # 健康检查模块（GET /health，@nestjs/terminus）
+docs/requirements/                      # 需求文档（总览、用户模块、接口规范、非功能需求）
 ```
+
+## 文档
+
+- 开发约定与 AI 协作指引：[AGENTS.md](./AGENTS.md)
+- 需求文档总览：[docs/requirements/README.md](./docs/requirements/README.md)
+- 用户模块需求：[docs/requirements/users.md](./docs/requirements/users.md)
+- 公共接口规范：[docs/requirements/api-standards.md](./docs/requirements/api-standards.md)
+- 平台与非功能需求：[docs/requirements/platform.md](./docs/requirements/platform.md)
